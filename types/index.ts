@@ -8,6 +8,38 @@ export interface Client {
   addedAt: string;
 }
 
+export interface EmailSectionContent {
+  headline?: string;
+  subheadline?: string;
+  subtitle?: string;
+  introText?: string;
+  imageUrl?: string | null;
+  logoText?: string;
+  buttonText?: string;
+  text?: string;
+  title?: string;
+  items?: Array<{ label: string; imageUrl: string | null }>;
+  isLight?: boolean;
+  icon?: string;
+  bullets?: string[];
+  closingLine?: string;
+  closingHeadline?: string;
+  closingSubheadline?: string;
+  closingBody?: string;
+  closingCta?: string;
+  closingNote?: string;
+  footerTagline?: string;
+  footerPhone?: string;
+  footerWebsite?: string;
+  footerLocation?: string;
+}
+
+export interface EmailSection {
+  id: string;
+  type: "hero" | "text" | "grid" | "cta" | "footer" | "header" | "features";
+  content: EmailSectionContent;
+}
+
 export interface EmailCampaign {
   id: string;
   subject: string;
@@ -27,6 +59,8 @@ export interface EmailCampaign {
   holiday?: string;
   openRate?: number;
   clickRate?: number;
+  theme?: string;
+  sections?: EmailSection[];
 }
 
 export interface DayData {

@@ -6,7 +6,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: { message: "ANTHROPIC_API_KEY not set in environment" } }, { status: 500 });
   }
 
-  const body = await req.json();
+  const { system, ...rest } = await req.json();
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
@@ -15,7 +15,10 @@ export async function POST(req: NextRequest) {
       "x-api-key": apiKey,
       "anthropic-version": "2023-06-01",
     },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      ...rest,
+      ...(system ? { system } : {}),
+    }),
   });
 
   const data = await res.json();

@@ -69,7 +69,7 @@ const WDAYS=["SUN","MON","TUE","WED","THU","FRI","SAT"];
 const genId=()=>Math.random().toString(36).slice(2,9);
 const CLIENTS=[{id:"1",name:"Sarah & James Wilson",email:"wilson@example.com",phone:"+1 555 010 1234",company:"Private",tag:"vip",addedAt:new Date().toISOString()},{id:"2",name:"Grand Meridian Events",email:"events@meridian.example.com",phone:"+1 555 020 5678",company:"Grand Meridian Hotel",tag:"active",addedAt:new Date().toISOString()},{id:"3",name:"Crystal Lake Catering",email:"hello@crystallake.example.com",phone:"+1 555 030 9012",company:"Crystal Lake Co.",tag:"active",addedAt:new Date().toISOString()},{id:"4",name:"Ritz Carlton Events",email:"banquets@ritz.example.com",phone:"+1 555 040 3456",company:"Ritz Carlton",tag:"vip",addedAt:new Date().toISOString()},{id:"5",name:"Blue Ocean Weddings",email:"info@blueocean.example.com",phone:"+1 555 050 7890",company:"Blue Ocean Events",tag:"cold",addedAt:new Date().toISOString()}];
 
-function fallbackEmail(c){return`<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;background:#06101e;font-family:'Helvetica Neue',sans-serif"><div style="max-width:620px;margin:24px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 4px 40px rgba(0,0,0,0.6)"><div style="background:linear-gradient(160deg,#03060f,#040d1e 60%,#071428);padding:56px 44px;text-align:center;position:relative"><div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,#00d4ff,transparent)"></div><div style="color:rgba(0,212,255,0.55);font-family:'Courier New',monospace;font-size:10px;letter-spacing:4px;text-transform:uppercase;margin-bottom:18px">ARCTIC ARTISTRY</div><h1 style="color:#fff;font-size:30px;font-weight:700;line-height:1.25;margin-bottom:12px">${c.headline||"Sculpted in Ice"}</h1><p style="color:rgba(200,230,255,0.5);font-size:15px;line-height:1.6">${c.subheadline||""}</p></div><div style="padding:44px;color:#1a2a40;font-size:15px;line-height:1.85">${(c.body||"").replace(/\n/g,"<br><br>")}</div><div style="text-align:center;padding:0 44px 44px"><a href="#" style="display:inline-block;background:linear-gradient(135deg,#00d4ff,#1a6ac9);color:#03060f;padding:16px 44px;border-radius:9px;text-decoration:none;font-weight:800;font-size:12px;letter-spacing:2.5px;text-transform:uppercase">${c.cta||"BOOK NOW"}</a></div><div style="background:#f7fbff;padding:22px 44px;text-align:center;font-size:11px;color:#9ab8cf;border-top:1px solid #e8f2f8">© ${new Date().getFullYear()} Arctic Artistry · <a href="#" style="color:#9ab8cf">Unsubscribe</a></div></div></body></html>`;}
+function fallbackEmail(c){return`<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;background:#06101e;font-family:'Helvetica Neue',sans-serif"><div style="max-width:800px;margin:24px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 4px 40px rgba(0,0,0,0.6)"><div style="background:linear-gradient(160deg,#03060f,#040d1e 60%,#071428);padding:56px 44px;text-align:center;position:relative"><div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,#00d4ff,transparent)"></div><div style="color:rgba(0,212,255,0.55);font-family:'Courier New',monospace;font-size:10px;letter-spacing:4px;text-transform:uppercase;margin-bottom:18px">ARCTIC ARTISTRY</div><h1 style="color:#fff;font-size:30px;font-weight:700;line-height:1.25;margin-bottom:12px">${c.headline||"Sculpted in Ice"}</h1><p style="color:rgba(200,230,255,0.5);font-size:15px;line-height:1.6">${c.subheadline||""}</p></div><div style="padding:44px;color:#1a2a40;font-size:15px;line-height:1.85">${(c.body||"").replace(/\n/g,"<br><br>")}</div><div style="text-align:center;padding:0 44px 44px"><a href="#" style="display:inline-block;background:linear-gradient(135deg,#00d4ff,#1a6ac9);color:#03060f;padding:16px 44px;border-radius:9px;text-decoration:none;font-weight:800;font-size:12px;letter-spacing:2.5px;text-transform:uppercase">${c.cta||"BOOK NOW"}</a></div><div style="background:#f7fbff;padding:22px 44px;text-align:center;font-size:11px;color:#9ab8cf;border-top:1px solid #e8f2f8">© ${new Date().getFullYear()} Arctic Artistry · <a href="#" style="color:#9ab8cf">Unsubscribe</a></div></div></body></html>`;}
 
 // ── SVG Icons ──
 function Ic({id,size=16,color="currentColor",style:sx={}}) {
@@ -651,6 +651,21 @@ function TemplatesPage({setTab,toast}) {
 // ── App Root ──
 export default function App() {
   const [tab,setTab]=useState("dashboard"),[campaigns,setCampaigns]=useState({}),[clients,setClients]=useState(CLIENTS),[modal,setModal]=useState(null),[toasts,setToasts]=useState([]);
+  
+  // Load from localStorage on mount
+  useEffect(() => {
+    const savedCampaigns = localStorage.getItem("cynx_campaigns");
+    const savedClients = localStorage.getItem("cynx_clients");
+    if (savedCampaigns) setCampaigns(JSON.parse(savedCampaigns));
+    if (savedClients) setClients(JSON.parse(savedClients));
+  }, []);
+
+  // Save to localStorage whenever campaigns or clients change
+  useEffect(() => {
+    localStorage.setItem("cynx_campaigns", JSON.stringify(campaigns));
+    localStorage.setItem("cynx_clients", JSON.stringify(clients));
+  }, [campaigns, clients]);
+
   const toast=useCallback((message,type="ok")=>setToasts(p=>[...p,{message,type,id:Date.now()+Math.random()}]),[]);
   const removeToast=useCallback(id=>setToasts(p=>p.filter(t=>t.id!==id)),[]);
   const saveCampaign=campaign=>{if(!modal)return;const key=`${modal.year}-${modal.month}-${modal.day}`;setCampaigns(p=>({...p,[key]:campaign}));};

@@ -1,8 +1,11 @@
 "use client";
 import { useState } from "react";
 import { X, RefreshCw, Save, ChevronRight, Download, Copy, Send, Loader2 } from "lucide-react";
-import { EmailCampaign, Client, BriefForm } from "@/types";
-import { MONTHS, getHoliday, buildFallbackEmail, generateId } from "@/lib/utils";
+import { EmailCampaign, Client, BriefForm, EmailSection } from "@/types";
+import { MONTHS, getHoliday, buildFallbackEmail, generateId, generateHtmlEmail } from "@/lib/utils";
+import EmailRenderer from "./EmailRenderer";
+import { EMAIL_THEMES } from "@/lib/emailThemes";
+import { TEMPLATE_DEFAULTS } from "@/lib/templateDefaults";
 
 interface CampaignModalProps {
   day: number;
@@ -37,6 +40,7 @@ export default function CampaignModal({ day, month, year, clients, existing, onS
   const [loadStep, setLoadStep] = useState("");
   const [selectedPub, setSelectedPub] = useState<string | null>(null);
   const [generatingImage, setGeneratingImage] = useState(false);
+  const [uploadingSectionId, setUploadingSectionId] = useState<string | null>(null);
   const [brief, setBrief] = useState<BriefForm>({
     businessName: "Arctic Artistry Ice Sculptures",
     tone: "Luxury & Elegant",
@@ -64,44 +68,112 @@ export default function CampaignModal({ day, month, year, clients, existing, onS
     setLoadStep(steps[0]);
     const iv = setInterval(() => { si = (si + 1) % steps.length; setLoadStep(steps[si]); }, 1600);
 
-    const prompt = `You are a world-class email marketing expert for a luxury ice sculpture business. Create a complete, compelling marketing email campaign.
+    const prompt = `Generate an aggressive, high-end "Ice Butcher" marketing email campaign. 
 
-Business: ${brief.businessName}
-Industry: Custom Ice Sculptures (weddings, corporate galas, events, parties)
-Date: ${dateStr}
-${holiday ? `Holiday/Occasion: ${holiday}` : ""}
-Campaign Goal: ${brief.goal}
-Tone: ${brief.tone}
-${brief.offer ? `Special Offer: ${brief.offer}` : ""}
-${brief.notes ? `Additional Notes: ${brief.notes}` : ""}
+TONE: Sharp, bold, slightly arrogant, and luxurious. 
+CONTENT STYLE: 
+- Use punchy, short sentences. 
+- "Roses Wilt. Chocolate Melts. Ice Dominates." - This is the energy.
+- No fluff. No Hallmark clichés. Romance with edges.
+- Contrast "Cold" with "Love".
 
-Return ONLY valid JSON (absolutely no markdown fences, no extra text):
+CRITICAL RULES:
+1. QUANTITY: Generate EXACTLY 10-12 sections in total (excluding header/footer).
+2. VARIETY: Stagger "features", "grid", and "text" sections. 
+3. ALTERNATE THEMES: For "features" sections, alternate "isLight: true" and "isLight: false" to create a long, scrolling high-contrast effect.
+4. GRID VARIETY: Use "grid" sections to showcase specific categories (e.g., "Showpieces", "Custom Cubes", "Seafood Displays").
+
+SECTION TYPES:
+- "features": Icon (emoji), headline, concise text, max 3 bullets, and a bold uppercase closingLine.
+- "grid": Title and 2 items (label, imageUrl: null).
+- "text": Short, impactful narrative blocks.
+- "hero": Main impact area.
+
+FOOTER: No buttons in footer. Always provide a "footerPhone".
+
+Return ONLY a JSON object:
 {
-  "subject": "compelling subject line under 65 characters",
-  "preheader": "email preview text under 90 characters",
-  "headline": "powerful 4-7 word email headline",
-  "subheadline": "supporting subtitle connecting ice sculptures to the occasion",
-  "body": "3 well-crafted paragraphs:\\nParagraph 1: Engaging hook connecting the holiday/occasion to ice sculptures.\\nParagraph 2: What makes this business extraordinary — craftsmanship, custom designs, experience.\\nParagraph 3: Urgency, CTA setup, limited availability or special offer.",
-  "cta": "action-oriented button text (2-4 words)",
-  "imagePrompt": "Professional photography prompt for DALL-E 3: [describe a stunning photorealistic ice sculpture at an elegant event with dramatic lighting, crystal clarity, luxury venue setting, cinematic quality]",
-  "htmlEmail": "Complete, beautiful, self-contained HTML email with ALL CSS inline. Requirements: max-width 620px, centered, elegant design matching the campaign tone. Include: deep navy header (#030d1a) with business name, large hero section with placeholder image area (use a CSS gradient as placeholder), bold headline, body paragraphs with good line-height, prominent CTA button in #1a6ac9, minimal dark footer with unsubscribe link. No external fonts. Professional and visually stunning."
-}`;
+  "theme": "portfolio" | "corporate" | "valentine" | "wedding",
+  "subject": "Bold subject line",
+  "preheader": "Sharp preheader",
+  "sections": [
+    { "id": "hero1", "type": "hero", "content": { "headline": "...", "subheadline": "..." } },
+    ... exactly 10-12 more diverse sections ...
+  ]
+} (Exclude header/footer from this count, they will be added automatically)`;
 
     try {
-      const res = await fetch("/api/openai", {
+      const res = await fetch("/api/anthropic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: "gpt-4o", max_tokens: 5000, messages: [{ role: "user", content: prompt }] }),
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 4096,
+          system: "You are the head of marketing for 'The Ice Butcher'. You write with a sharp, premium, and unapologetic voice. You return ONLY valid JSON.",
+          messages: [{ role: "user", content: prompt }]
+        }),
       });
 
       clearInterval(iv);
       const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
+      if (data.type === "error" || data.error) throw new Error(data.error?.message || data.error?.type || "Anthropic API Error");
 
-      let raw = data.choices[0].message.content.replace(/```json|```/g, "").trim();
-      const match = raw.match(/\{[\s\S]*\}/);
-      if (!match) throw new Error("Could not parse AI response");
-      const parsed = JSON.parse(match[0]);
+      let raw = (data.content?.[0]?.text || "").trim();
+      // Enhanced JSON extraction: Find the first { and the last }
+      const start = raw.indexOf("{");
+      const end = raw.lastIndexOf("}");
+      if (start === -1 || end === -1) throw new Error("AI response did not contain a valid JSON object");
+      const jsonStr = raw.substring(start, end + 1);
+      const parsed = JSON.parse(jsonStr);
+
+      // Ensure basic structure exists
+      if (!parsed.sections) parsed.sections = [];
+      const hasHeader = parsed.sections.some((s: any) => s.type === "header");
+      const hasFooter = parsed.sections.some((s: any) => s.type === "footer");
+
+      if (!hasHeader) {
+        parsed.sections.unshift({ id: generateId(), type: "header", content: {} });
+      }
+      if (!hasFooter) {
+        parsed.sections.push({ id: generateId(), type: "footer", content: {} });
+      }
+
+      // Merge premiums defaults for Ice Butcher branding
+      const themeKey = (parsed.theme || "corporate").toLowerCase().replace(/\s+/g, "");
+      const defaults = TEMPLATE_DEFAULTS[themeKey] || TEMPLATE_DEFAULTS.corporate;
+      
+      parsed.sections = parsed.sections.map((s: any) => {
+        if (s.type === "header") {
+          return {
+            ...s,
+            content: {
+              ...s.content,
+              logoText: "The Ice Butcher",
+              subtitle: s.content.subtitle || defaults.hero.subtitle
+            }
+          };
+        }
+        if (s.type === "hero") {
+          return {
+            ...s,
+            content: {
+              ...s.content,
+              ...defaults.hero,
+              imageUrl: s.content.imageUrl || null
+            }
+          };
+        }
+        if (s.type === "footer") {
+          return {
+            ...s,
+            content: {
+              ...defaults.footer,
+              ...s.content
+            }
+          };
+        }
+        return s;
+      });
 
       const newCampaign: EmailCampaign = {
         id: generateId(),
@@ -125,6 +197,14 @@ Return ONLY valid JSON (absolutely no markdown fences, no extra text):
   };
 
   // ── AI Image ──
+  const viewGeneratedEmail = () => {
+    if (!campaign) return;
+    const html = generateHtmlEmail(campaign);
+    const blob = new Blob([html], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    window.open(url, "_blank");
+  };
+
   const genImage = async () => {
     if (!campaign) return;
     setGeneratingImage(true);
@@ -136,19 +216,17 @@ Include: gradient definitions, radial glows for refractions, polygon facets for 
 No text in SVG. Pure artistic SVG using defs, gradients, paths, polygons, circles. Return ONLY the SVG starting with <svg`;
 
     try {
-      const res = await fetch("/api/gemini", {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
+      const res = await fetch(`${apiUrl}/api/images/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        body: JSON.stringify({ prompt }),
       });
       const data = await res.json();
-      if (data.error) throw new Error(data.error.message);
-      let svg = data.candidates[0].content.parts[0].text.trim();
-      if (!svg.startsWith("<svg")) { const m = svg.match(/<svg[\s\S]*<\/svg>/); svg = m ? m[0] : ""; }
-      if (svg) {
-        const blob = new Blob([svg], { type: "image/svg+xml" });
-        const url = URL.createObjectURL(blob);
-        const updated = { ...campaign, imageSvg: url };
+      if (data.detail) throw new Error(data.detail);
+      
+      if (data.url) {
+        const updated = { ...campaign, imageSvg: data.url }; // Reusing imageSvg field for Cloudinary URL
         setCampaign(updated);
         onSave(updated);
         toast("AI image generated!", "ai");
@@ -161,9 +239,9 @@ No text in SVG. Pure artistic SVG using defs, gradients, paths, polygons, circle
   };
 
   // ── Publish ──
-  const execPublish = () => {
+  const execPublish = async () => {
     if (!campaign || !selectedPub) { toast("Select a publish method", "err"); return; }
-    const html = campaign.htmlEmail || buildFallbackEmail(campaign);
+    const html = campaign.sections ? generateHtmlEmail(campaign) : (campaign.htmlEmail || buildFallbackEmail(campaign));
 
     if (selectedPub === "download") {
       const blob = new Blob([html], { type: "text/html" });
@@ -174,17 +252,68 @@ No text in SVG. Pure artistic SVG using defs, gradients, paths, polygons, circle
     } else if (selectedPub === "clients") {
       const sel = clients.filter((_, i) => (document.getElementById(`ck-${i}`) as HTMLInputElement)?.checked);
       if (!sel.length) { toast("Select at least one client", "err"); return; }
-      const subj = encodeURIComponent(campaign.subject || "");
-      const body = encodeURIComponent(`${campaign.headline}\n\n${campaign.body}\n\n${campaign.cta}`);
-      const bcc = encodeURIComponent(sel.map((c) => c.email).join(","));
-      window.location.href = `mailto:?bcc=${bcc}&subject=${subj}&body=${body}`;
-      const updated = { ...campaign, status: "sent" as const, sentTo: sel.length, sentAt: new Date().toISOString() };
-      setCampaign(updated); onSave(updated);
+      
+      try {
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL || "";
+        const res = await fetch(`${apiUrl}/api/email/send`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: sel.map(c => c.email),
+            subject: campaign.subject || "Cynx Campaign",
+            html: campaign.sections ? generateHtmlEmail(campaign) : (campaign.htmlEmail || buildFallbackEmail(campaign))
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Email sending failed");
+
+        const updated = { ...campaign, status: "sent" as const, sentTo: sel.length, sentAt: new Date().toISOString() };
+        setCampaign(updated); 
+        onSave(updated);
+        toast("Campaign sent via server!", "ok");
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Error";
+        toast("Send failed: " + msg, "err");
+        return;
+      }
     }
     const updated = { ...campaign, status: selectedPub === "clients" ? "sent" as const : campaign.status };
     setCampaign(updated); onSave(updated);
     setStep("success");
     toast(selectedPub === "copy" ? "Copied!" : "Published!", "ok");
+  };
+  
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file && campaign && uploadingSectionId) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const base64 = event.target?.result as string;
+        const newSections = campaign.sections?.map(s => {
+          if (s.type === "grid") {
+            return {
+              ...s,
+              content: {
+                ...s.content,
+                items: s.content.items?.map((item: any, idx: number) => 
+                  // How to identify which grid item? For now, we'll just support first image or need a better ID system.
+                  // Let's assume we pass a more specific ID if needed, but for hero/simple sections:
+                  idx === 0 ? { ...item, imageUrl: base64 } : item
+                )
+              }
+            };
+          }
+          return s.id === uploadingSectionId ? { ...s, content: { ...s.content, imageUrl: base64 } } : s;
+        });
+        const updated = { ...campaign, sections: newSections };
+        setCampaign(updated);
+        onSave(updated);
+        toast("Image uploaded!", "ok");
+        setUploadingSectionId(null);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const STEP_LABELS = ["brief", "review", "publish"];
@@ -293,20 +422,58 @@ No text in SVG. Pure artistic SVG using defs, gradients, paths, polygons, circle
               <div className="space-y-3">
                 <FieldInput label="Subject Line" value={campaign.subject} onChange={(v) => updateCampaign("subject", v)} />
                 <FieldInput label="Preheader Text" value={campaign.preheader} onChange={(v) => updateCampaign("preheader", v)} />
-                <div className="grid grid-cols-2 gap-3">
-                  <FieldInput label="Headline" value={campaign.headline} onChange={(v) => updateCampaign("headline", v)} />
-                  <FieldInput label="Sub-headline" value={campaign.subheadline} onChange={(v) => updateCampaign("subheadline", v)} />
-                </div>
+                
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-[1.5px] text-[#6a89aa] mb-1.5">Body Copy</label>
-                  <textarea value={campaign.body} onChange={(e) => updateCampaign("body", e.target.value)} rows={6} className="w-full bg-[#f0f5fb] border border-[rgba(19,82,160,0.15)] rounded-lg px-3 py-2.5 text-sm text-[#030d1a] outline-none focus:border-[#1a6ac9] focus:bg-white transition-all resize-none" />
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="text-[10px] font-bold uppercase tracking-[1.5px] text-[#6a89aa]">Email Theme</label>
+                    <button 
+                      onClick={viewGeneratedEmail}
+                      className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-[#1a6ac9] hover:text-[#00d4ff] transition-colors"
+                    >
+                      View Email <ChevronRight size={12} />
+                    </button>
+                  </div>
+                  <select 
+                    value={campaign.theme || "corporate"} 
+                    onChange={(e) => {
+                      const newTheme = e.target.value;
+                      let newSections = [...(campaign.sections || [])];
+                      
+                      const hasHeader = newSections.some(s => s.type === "header");
+                      const hasFooter = newSections.some(s => s.type === "footer");
+                      if (!hasHeader) newSections.unshift({ id: generateId(), type: "header", content: {} });
+                      if (!hasFooter) newSections.push({ id: generateId(), type: "footer", content: {} });
+
+                      if (TEMPLATE_DEFAULTS[newTheme]) {
+                        const defaults = TEMPLATE_DEFAULTS[newTheme];
+                        newSections = newSections.map(s => {
+                          if (s.type === "header") return { ...s, content: { ...s.content, logoText: "The Ice Butcher", subtitle: "Luxury Ice Artistry" } };
+                          if (s.type === "hero") return { ...s, content: { ...s.content, ...defaults.hero } };
+                          if (s.type === "footer") return { ...s, content: { ...s.content, ...defaults.footer } };
+                          return s;
+                        });
+                      }
+                      const updated = { ...campaign, theme: newTheme, sections: newSections };
+                      setCampaign(updated);
+                      onSave(updated);
+                    }} 
+                    className="w-full bg-[#f0f5fb] border border-[rgba(19,82,160,0.15)] rounded-lg px-3 py-2.5 text-sm text-[#030d1a] outline-none focus:border-[#1a6ac9] focus:bg-white transition-all"
+                  >
+                    {Object.values(EMAIL_THEMES).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
                 </div>
-                <FieldInput label="CTA Button" value={campaign.cta} onChange={(v) => updateCampaign("cta", v)} />
+
+                <div className="p-4 rounded-xl border border-[rgba(0,212,255,0.2)] bg-[rgba(0,212,255,0.03)]">
+                  <p className="text-[10px] font-bold text-[#1a6ac9] uppercase tracking-wider mb-2">Editor Info</p>
+                  <p className="text-xs text-[#6a89aa] leading-relaxed">
+                    Click on images in the preview to upload your own photos. Text can be edited directly in the preview.
+                  </p>
+                </div>
 
                 {/* AI Image section */}
                 <div className="rounded-xl border border-[rgba(0,212,255,0.2)] bg-[rgba(0,212,255,0.03)] p-4">
                   <div className="flex items-center gap-2 mb-3">
-                    <span className="text-[10px] font-bold uppercase tracking-[1.5px] text-[#6a89aa]">Hero Image</span>
+                    <span className="text-[10px] font-bold uppercase tracking-[1.5px] text-[#6a89aa]">Hero Illustration</span>
                     <div className="ai-badge">AI</div>
                   </div>
                   <div className="flex items-start gap-3">
@@ -324,37 +491,45 @@ No text in SVG. Pure artistic SVG using defs, gradients, paths, polygons, circle
                       )}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-xs text-[#6a89aa] leading-relaxed mb-2">
-                        {campaign.imageSvg ? "SVG generated ✓ " : "Click + to generate an AI illustration. "}
-                        For photorealistic output, copy the DALL-E prompt:
+                      <p className="text-xs text-[#6a89aa] leading-relaxed mb-2 truncate">
+                        {campaign.imageSvg ? "SVG generated ✓ " : "Click + for AI sculpture SVG"}
                       </p>
-                      <div className="text-[10px] text-[#2a4060] bg-[#f0f5fb] px-2.5 py-2 rounded-lg border border-[rgba(19,82,160,0.1)] truncate" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-                        {(campaign.imagePrompt || "").substring(0, 100)}...
-                      </div>
-                      <button onClick={() => navigator.clipboard.writeText(campaign.imagePrompt || "").then(() => toast("Prompt copied!", "ok"))} className="mt-1.5 text-[10px] font-semibold text-[#1a6ac9] hover:text-[#3a8fe8] transition-colors">
-                        Copy DALL-E prompt →
-                      </button>
                     </div>
                   </div>
                 </div>
               </div>
 
               {/* Preview */}
-              <div className="flex flex-col rounded-xl overflow-hidden border border-[rgba(19,82,160,0.12)]">
+              <div className="flex flex-col bg-white rounded-xl overflow-hidden border border-[rgba(19,82,160,0.12)]">
                 <div className="bg-[#030d1a] px-4 py-2.5 flex items-center gap-2 flex-shrink-0">
                   <div className="flex gap-1.5">
                     <div className="w-2.5 h-2.5 rounded-full bg-[#ff5f57]" />
                     <div className="w-2.5 h-2.5 rounded-full bg-[#febc2e]" />
                     <div className="w-2.5 h-2.5 rounded-full bg-[#28c840]" />
                   </div>
-                  <span className="text-[10px] text-white/30 tracking-widest uppercase ml-1">Email Preview</span>
+                  <span className="text-[10px] text-white/30 tracking-widest uppercase ml-1">Interactive Editor</span>
                 </div>
-                <iframe
-                  srcDoc={campaign.htmlEmail || buildFallbackEmail(campaign)}
-                  className="flex-1 bg-white"
-                  style={{ minHeight: "400px" }}
-                  sandbox="allow-same-origin"
-                />
+                <div className="flex-1 overflow-y-auto" style={{ maxHeight: "600px" }}>
+                  <EmailRenderer 
+                    campaign={campaign} 
+                    isEditing={true}
+                    onUpdateSection={(id, content) => {
+                      const newSections = campaign.sections?.map(s => s.id === id ? { ...s, content } : s);
+                      setCampaign({ ...campaign, sections: newSections });
+                    }}
+                    onUploadImage={async (id) => {
+                      setUploadingSectionId(id);
+                      document.getElementById("img-upload-input")?.click();
+                    }}
+                  />
+                  <input 
+                    id="img-upload-input"
+                    type="file" 
+                    accept="image/*" 
+                    className="hidden" 
+                    onChange={handleImageUpload} 
+                  />
+                </div>
               </div>
             </div>
           )}
